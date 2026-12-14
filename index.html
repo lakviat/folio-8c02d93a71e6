@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src blob:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Folio · Private view</title>
+<style>body{font:17px system-ui;background:#f3f5f6;color:#14394a;margin:0}#lock{max-width:425px;margin:15vh auto;padding:28px}dialog{border:none;padding:0;width:min(96vw,980px);height:91dvh;max-width:96vw;border-radius:14px;color:#12374a}dialog::backdrop{background:#102839bd}#bar{display:flex;align-items:center;gap:12px;padding:10px}#bar b{flex:1;overflow-wrap:anywhere;font-size:14px}#view{height:calc(100% - 65px);overflow:auto}iframe{width:100%;height:99%;border:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:15px;margin:0;font:15px/1.56 system-ui}#bar button{padding:10px}#app .kicker{color:#1b7667;font-weight:700;font-size:12px;letter-spacing:.11em;margin-bottom:8px}#app select{padding:10px;font:inherit;background:white;color:#144a55;border-radius:7px;margin-bottom:10px}#app .progress a{height:16px}#app .buttons a{padding:11px}#app .group,#app section{scroll-margin:15px}#app .hero nav{gap:14px}#app .hero a{padding-block:4px}#app .pad h2{font-size:27px}#app .ref a{padding:9px 0}#app .row{gap:5px}#app .group summary{min-height:60px}#app main{overflow-wrap:anywhere}</style></head>
+<body><div id="lock"><b>F O L I O</b><h1>Private view</h1><p id="status">Open your complete access link to view this collection.</p></div><div id="app"></div>
+<dialog id="reader"><div id="bar"><b id="name"></b><a id="save">Save</a><button id="close">Close</button></div><div id="view"></div></dialog>
+<script>
+const by=id=>document.getElementById(id)
+const from64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+async function run(){
+ const fragment=location.hash.slice(1)
+ if(!fragment)return
+ if(!/^[\w-]{43}$/.test(fragment))throw Error()
+ by('status').textContent='Opening encrypted collection…'
+ const key=await crypto.subtle.importKey('raw',from64(fragment.replace(/-/g,'+').replace(/_/g,'/')),'AES-GCM',false,['decrypt'])
+ const r=await fetch('bundle.bin',{cache:'no-store',credentials:'omit'})
+ if(!r.ok)throw Error()
+ const buf=new Uint8Array(await r.arrayBuffer())
+ const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))
+ const [markup,files]=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+ by('app').innerHTML=markup
+ const all=q=>[...document.querySelectorAll(q)]
+ const boxes=all('[data-points]'),groups=all('details.group')
+ const update=()=>{const v=62+boxes.reduce((n,b)=>n+(b.checked?Number(b.dataset.points):0),0);by('preview').textContent='Preview '+v+'% · '+(100-v)+' points left'}
+ boxes.forEach(b=>b.onchange=update)
+ by('clear').onclick=()=>{boxes.forEach(b=>b.checked=false);update()}
+ by('open').onclick=()=>groups.forEach(g=>g.open=true)
+ by('fold').onclick=()=>all('details').forEach(g=>g.open=false)
+ by('method').onchange=()=>{const v=+by('method').value;['base','normal','premium'].forEach((id,i)=>by(id).textContent='$'+(v+[0,300,3265][i]).toLocaleString('en-US'))}
+ all('[data-section]').forEach(a=>a.onclick=e=>{e.preventDefault();const t=by(a.dataset.section);t.open=true;t.scrollIntoView()})
+ let url
+ const dialog=by('reader')
+ by('close').onclick=()=>dialog.close()
+ dialog.onclose=()=>{by('view').replaceChildren();URL.revokeObjectURL(url)}
+ all('[data-file]').forEach(a=>a.onclick=e=>{
+ e.preventDefault()
+ const [path,data]=files[Number(a.dataset.file)],name=path.split('/').pop(),ext=name.split('.').pop(),binary=from64(data)
+ const type=({pdf:'application/pdf',html:'text/html',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})[ext]||'text/plain'
+ url=URL.createObjectURL(new Blob([binary],{type}))
+ by('save').href=url;by('save').download=name;by('name').textContent=name
+ let view
+ if(ext==='html'||ext==='pdf'){
+ view=document.createElement('iframe');view.title=name
+ if(ext==='html')view.setAttribute('sandbox','allow-scripts')
+ view.src=url
+ }else{view=document.createElement('pre');view.textContent=ext==='docx'?'Tap Save to open the editable Word file.':new TextDecoder().decode(binary)}
+ by('view').replaceChildren(view);dialog.showModal()
+ })
+ by('lock').hidden=true
+}
+run().catch(()=>{by('app').replaceChildren();by('status').textContent='Could not unlock. Use the full original link in an updated browser and check your connection.'})
+</script></body></html>
